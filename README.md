@@ -42,7 +42,7 @@ AstrBot 翻译插件：中英及常见语种互译，使用国内可直连的免
 ```
 /翻译 统计                # 累计次数 / 缓存命中率 / 目标语种分布 Top5
 ```
-统计持久化到 `plugin_data/astrbot_plugin_translator/translator_stats.json`。
+统计通过 `StarTools.get_data_dir()` 持久化到 `data/plugin_data/astrbot_plugin_translator/translator_stats.json`。
 
 ### 帮助
 ```
@@ -125,7 +125,7 @@ python -m unittest discover -s . -p "test_*.py"
 - 新增 `/翻译 检测 <文本>` 语种检测指令
 - 新增长文自动分段翻译（按句子/换行切分，译文拼接，段数上限可配，可关闭回退截断）
 - 新增翻译结果缓存（相同文本+方向复用译文，LRU 淘汰，容量可配可关）
-- 新增 `/翻译 统计` 统计报表（累计次数/缓存命中率/目标语种 Top5），持久化到 plugin_data
+- 新增 `/翻译 统计` 统计报表（累计次数/缓存命中率/目标语种 Top5），持久化到 `data/plugin_data/astrbot_plugin_translator/`
 
 ### v1.0.0
 - 首个版本：自动翻译、指定方向翻译、帮助指令、语种代码表、配置项与单元测试
