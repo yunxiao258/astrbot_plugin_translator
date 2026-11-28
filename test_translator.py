@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """翻译助手插件单元测试：自动方向、显式方向解析、非法方向、失败降级、超长截断、参数解析、配置脏值防御
 
 测试通过 mock `_translate` 返回固定文本进行，全程不联网。
@@ -11,7 +10,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from astrbot_plugin_translator.main import (  # noqa: E402
+from astrbot_plugin_translator.main import (
     HELP_TEXT,
     LANGUAGES,
     TranslatorPlugin,
@@ -30,7 +29,6 @@ class FakeEvent:
 
     async def send(self, chain):
         self.sent.append(chain)
-        return None
 
 
 def make_plugin(config=None):
@@ -50,9 +48,11 @@ def reply_text(result):
 
 def mock_translate(plugin, calls, reply="【译文】"):
     """把 _translate 替换为记录调用参数的假实现，返回固定文本（async，与插件签名一致）"""
+
     async def fake_translate(text, src, dst):
         calls.append((text, src, dst))
         return reply + text
+
     plugin._translate = fake_translate
 
 
@@ -88,7 +88,9 @@ class TestParseDirection(unittest.TestCase):
 
     def test_code_arrow(self):
         p = make_plugin()
-        self.assertEqual(p._parse_direction("en>zh hello world"), ("en", "zh", "hello world"))
+        self.assertEqual(
+            p._parse_direction("en>zh hello world"), ("en", "zh", "hello world")
+        )
 
     def test_short_chinese_arrow(self):
         p = make_plugin()
@@ -144,7 +146,9 @@ class TestDetectLang(unittest.TestCase):
         self.assertEqual(make_plugin()._detect_lang("안녕하세요"), "ko")
 
     def test_mixed_mostly_chinese(self):
-        self.assertEqual(make_plugin()._detect_lang("今天是星期三，天气很好 hello"), "zh")
+        self.assertEqual(
+            make_plugin()._detect_lang("今天是星期三，天气很好 hello"), "zh"
+        )
 
     def test_empty(self):
         self.assertEqual(make_plugin()._detect_lang(""), "zh")
@@ -230,24 +234,30 @@ class TestFailureFallback(unittest.TestCase):
 
     def test_translate_none_fallback(self):
         p = make_plugin()
+
         async def fake(text, src, dst):
             return None
+
         p._translate = fake
         result = run(p.translate_cmd(FakeEvent("/翻译 hello world")))
         self.assertIn("翻译服务暂时不可用", reply_text(result))
 
     def test_translate_exception_fallback(self):
         p = make_plugin()
+
         async def boom(text, src, dst):
             raise RuntimeError("network down")
+
         p._translate = boom
         result = run(p.translate_cmd(FakeEvent("/翻译 hello")))
         self.assertIn("翻译服务暂时不可用", reply_text(result))
 
     def test_translate_empty_string_fallback(self):
         p = make_plugin()
+
         async def fake(text, src, dst):
             return ""
+
         p._translate = fake
         result = run(p.translate_cmd(FakeEvent("/翻译 hello")))
         self.assertIn("翻译服务暂时不可用", reply_text(result))
@@ -272,7 +282,9 @@ class TestMaxChars(unittest.TestCase):
         mock_translate(p, calls)
         run(p.translate_cmd(FakeEvent("/翻译 hello world")))
         self.assertEqual(calls[0][0], "hello world")
-        self.assertNotIn("截取", reply_text(run(p.translate_cmd(FakeEvent("/翻译 hello")))))
+        self.assertNotIn(
+            "截取", reply_text(run(p.translate_cmd(FakeEvent("/翻译 hello"))))
+        )
 
     def test_explicit_direction_respects_limit(self):
         calls = []
@@ -286,10 +298,14 @@ class TestSlashParsing(unittest.TestCase):
     """参数解析兼容带/不带斜杠"""
 
     def test_with_slash(self):
-        self.assertEqual(TranslatorPlugin._parse_command("/翻译 hello world"), "hello world")
+        self.assertEqual(
+            TranslatorPlugin._parse_command("/翻译 hello world"), "hello world"
+        )
 
     def test_without_slash(self):
-        self.assertEqual(TranslatorPlugin._parse_command("翻译 hello world"), "hello world")
+        self.assertEqual(
+            TranslatorPlugin._parse_command("翻译 hello world"), "hello world"
+        )
 
     def test_fullwidth_slash(self):
         self.assertEqual(TranslatorPlugin._parse_command("／翻译 hello"), "hello")
@@ -371,7 +387,9 @@ class TestDirtyConfig(unittest.TestCase):
         self.assertIsNone(make_plugin({"default_target": None})._default_target())
 
     def test_default_target_valid(self):
-        self.assertEqual(make_plugin({"default_target": " 英语 "})._default_target(), "en")
+        self.assertEqual(
+            make_plugin({"default_target": " 英语 "})._default_target(), "en"
+        )
 
     def test_default_target_applies(self):
         calls = []

@@ -1,11 +1,9 @@
-# -*- coding: utf-8 -*-
 """翻译插件新功能测试（v1.1.0）：语种检测指令、长文分段、缓存、统计持久化。
 
 所有测试 mock _translate，不联网；数据目录注入临时目录。
 """
 
 import asyncio
-import json
 import os
 import sys
 import tempfile
@@ -13,7 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from astrbot_plugin_translator.main import TranslatorPlugin  # noqa: E402
+from astrbot_plugin_translator.main import TranslatorPlugin
 
 
 class FakeEvent:
@@ -66,8 +64,11 @@ class TestSplitText(unittest.TestCase):
 
     def test_no_content_loss(self):
         import random
+
         random.seed(42)
-        text = "".join(random.choice("你好世界，今天天气不错。abc xyz!\n") for _ in range(500))
+        text = "".join(
+            random.choice("你好世界，今天天气不错。abc xyz!\n") for _ in range(500)
+        )
         parts = TranslatorPlugin._split_text(text, 50)
         self.assertEqual("".join(parts), text)
 
@@ -82,7 +83,7 @@ class TestCache(unittest.TestCase):
             return "译文"
 
         plugin._translate = fake_translate
-        r1 = run(plugin._do_translate(FakeEvent("/翻译 hello"), "hello"))
+        r1 = run(plugin._do_translate(FakeEvent("/翻译 hello"), "hello"))  # noqa: F841
         r2 = run(plugin._do_translate(FakeEvent("/翻译 hello"), "hello"))
         self.assertIn("译文", chain_text(r2))
         # 第二次应命中缓存，不再调用接口
@@ -272,7 +273,9 @@ class TestStats(unittest.TestCase):
 
     def test_corrupted_stats_reset(self):
         tmp = tempfile.mkdtemp(prefix="trans_corrupt_")
-        with open(os.path.join(tmp, "translator_stats.json"), "w", encoding="utf-8") as f:
+        with open(
+            os.path.join(tmp, "translator_stats.json"), "w", encoding="utf-8"
+        ) as f:
             f.write("{broken json")
         plugin, _ = make_plugin(data_dir=tmp)
         self.assertEqual(plugin._stats["total"], 0)
@@ -287,7 +290,10 @@ class TestDispatcher(unittest.TestCase):
     def test_dispatch_stats(self):
         plugin, _ = make_plugin()
         r = run(plugin.translate_cmd(FakeEvent("/翻译 统计")))
-        self.assertIn("翻译统计", chain_text(r) + "" if "暂无" not in chain_text(r) else chain_text(r))
+        self.assertIn(
+            "翻译统计",
+            chain_text(r) + "" if "暂无" not in chain_text(r) else chain_text(r),
+        )
 
     def test_normal_translation_unaffected(self):
         plugin, _ = make_plugin()

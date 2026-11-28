@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """AstrBot 翻译助手插件：中英及常见语种互译
 
 功能：
@@ -15,17 +14,15 @@
 失败返回 None 并由上层降级提示"翻译服务暂时不可用"。
 """
 
-import asyncio
 import json
 import os
 import re
-import urllib.parse
-import urllib.request
 
+import httpx
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import Plain
-from astrbot.api.star import Context, Star, StarTools, register
+from astrbot.api.star import Context, Star, StarTools
 
 # 插件元数据
 PLUGIN_NAME = "astrbot_plugin_translator"
@@ -36,7 +33,7 @@ try:
 except ImportError:
     from hub_bridge import HUB_PROTOCOL_VERSION, emit_hub_event
 
-PLUGIN_VERSION = "1.3.1"
+PLUGIN_VERSION = "1.3.2"
 
 # 支持的语种：标准代码 -> 中文名称
 LANGUAGES = {
@@ -62,32 +59,85 @@ LANGUAGES = {
 
 # 语种别名 -> 标准代码（中文全称/简称/英文名/历史代码等）
 LANG_ALIASES = {
-    "中文": "zh", "汉语": "zh", "中": "zh", "chinese": "zh", "cn": "zh",
-    "英语": "en", "英文": "en", "英": "en", "english": "en", "eng": "en",
-    "日语": "ja", "日文": "ja", "日": "ja", "japanese": "ja", "jp": "ja",
-    "韩语": "ko", "韩文": "ko", "韩": "ko", "korean": "ko", "kr": "ko",
-    "法语": "fr", "法文": "fr", "法": "fr", "french": "fr",
-    "德语": "de", "德文": "de", "德": "de", "german": "de",
-    "俄语": "ru", "俄文": "ru", "俄": "ru", "russian": "ru",
-    "西班牙语": "es", "西语": "es", "西": "es", "spanish": "es",
-    "葡萄牙语": "pt", "葡语": "pt", "葡": "pt", "portuguese": "pt",
-    "意大利语": "it", "意语": "it", "意": "it", "italian": "it",
-    "阿拉伯语": "ar", "阿语": "ar", "阿": "ar", "arabic": "ar",
-    "泰语": "th", "泰": "th", "thai": "th",
-    "越南语": "vi", "越语": "vi", "越": "vi", "vietnamese": "vi",
-    "印尼语": "id", "印尼": "id", "indonesian": "id",
-    "土耳其语": "tr", "土语": "tr", "土": "tr", "turkish": "tr",
-    "印地语": "hi", "印地": "hi", "hindi": "hi",
-    "荷兰语": "nl", "荷": "nl", "dutch": "nl",
-    "波兰语": "pl", "波": "pl", "polish": "pl",
+    "中文": "zh",
+    "汉语": "zh",
+    "中": "zh",
+    "chinese": "zh",
+    "cn": "zh",
+    "英语": "en",
+    "英文": "en",
+    "英": "en",
+    "english": "en",
+    "eng": "en",
+    "日语": "ja",
+    "日文": "ja",
+    "日": "ja",
+    "japanese": "ja",
+    "jp": "ja",
+    "韩语": "ko",
+    "韩文": "ko",
+    "韩": "ko",
+    "korean": "ko",
+    "kr": "ko",
+    "法语": "fr",
+    "法文": "fr",
+    "法": "fr",
+    "french": "fr",
+    "德语": "de",
+    "德文": "de",
+    "德": "de",
+    "german": "de",
+    "俄语": "ru",
+    "俄文": "ru",
+    "俄": "ru",
+    "russian": "ru",
+    "西班牙语": "es",
+    "西语": "es",
+    "西": "es",
+    "spanish": "es",
+    "葡萄牙语": "pt",
+    "葡语": "pt",
+    "葡": "pt",
+    "portuguese": "pt",
+    "意大利语": "it",
+    "意语": "it",
+    "意": "it",
+    "italian": "it",
+    "阿拉伯语": "ar",
+    "阿语": "ar",
+    "阿": "ar",
+    "arabic": "ar",
+    "泰语": "th",
+    "泰": "th",
+    "thai": "th",
+    "越南语": "vi",
+    "越语": "vi",
+    "越": "vi",
+    "vietnamese": "vi",
+    "印尼语": "id",
+    "印尼": "id",
+    "indonesian": "id",
+    "土耳其语": "tr",
+    "土语": "tr",
+    "土": "tr",
+    "turkish": "tr",
+    "印地语": "hi",
+    "印地": "hi",
+    "hindi": "hi",
+    "荷兰语": "nl",
+    "荷": "nl",
+    "dutch": "nl",
+    "波兰语": "pl",
+    "波": "pl",
+    "polish": "pl",
 }
 
 # 指令参数解析：兼容带/不带斜杠（AstrBot 已剥离唤醒前缀，指令名可能残留 / 前缀）
-COMMAND_RE = re.compile(r"^[\\/／]?\s*翻译\s*(.*)$", re.S)
+COMMAND_RE = re.compile(r"^[\\/／]?\s*翻译\s*(.*)$", re.DOTALL)
 # 显式方向解析：`英>中 文本` / `en>zh 文本`（支持全角 ＞ 与 →）
 DIRECTION_RE = re.compile(
     r"^([\u4e00-\u9fffA-Za-z\-]{1,16})\s*[>＞→]\s*([\u4e00-\u9fffA-Za-z\-]{1,16})\s*(.*)$",
-    re.S,
+    re.DOTALL,
 )
 DEFAULT_MAX_CHARS = 2000
 DEFAULT_SEGMENTS = 5  # 长文分段翻译的最大段数
@@ -116,12 +166,13 @@ HELP_TEXT = """🌐 翻译助手使用帮助
 提示：长文本自动分段翻译后拼接；相同内容重复翻译走缓存；翻译服务异常时会提示稍后再试。"""
 
 
-@register(PLUGIN_NAME, PLUGIN_AUTHOR, PLUGIN_DESC, PLUGIN_VERSION)
 class TranslatorPlugin(Star):
     HUB_PROTOCOL_VERSION = HUB_PROTOCOL_VERSION
     """翻译助手：中英及常见语种互译"""
 
-    def __init__(self, context: Context, config: AstrBotConfig = None, data_dir: str = None):
+    def __init__(
+        self, context: Context, config: AstrBotConfig = None, data_dir: str = None
+    ):
         super().__init__(context)
         self.config = config or {}
         # 数据目录：优先使用 AstrBot 官方 StarTools.get_data_dir()，测试可注入临时目录
@@ -129,10 +180,14 @@ class TranslatorPlugin(Star):
             self.data_dir = os.path.abspath(data_dir)
         else:
             try:
-                self.data_dir = os.path.abspath(str(StarTools.get_data_dir(PLUGIN_NAME)))
+                self.data_dir = os.path.abspath(
+                    str(StarTools.get_data_dir(PLUGIN_NAME))
+                )
             except Exception:
                 self.data_dir = os.path.join(
-                    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                    os.path.dirname(
+                        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                    ),
                     "plugin_data",
                     PLUGIN_NAME,
                 )
@@ -142,12 +197,19 @@ class TranslatorPlugin(Star):
                 "plugin_data",
                 PLUGIN_NAME,
             )
-            if os.path.isdir(_legacy_dir) and os.path.abspath(_legacy_dir) != self.data_dir:
+            if (
+                os.path.isdir(_legacy_dir)
+                and os.path.abspath(_legacy_dir) != self.data_dir
+            ):
                 import shutil
+
                 os.makedirs(self.data_dir, exist_ok=True)
                 try:
                     for _fn in os.listdir(_legacy_dir):
-                        _sp, _dp = os.path.join(_legacy_dir, _fn), os.path.join(self.data_dir, _fn)
+                        _sp, _dp = (
+                            os.path.join(_legacy_dir, _fn),
+                            os.path.join(self.data_dir, _fn),
+                        )
                         if os.path.isfile(_sp) and not os.path.exists(_dp):
                             shutil.copy2(_sp, _dp)
                 except Exception:
@@ -183,7 +245,8 @@ class TranslatorPlugin(Star):
                 self._stats["total"] = int(total)
             if isinstance(by_dst, dict):
                 self._stats["by_dst"] = {
-                    str(k): int(v) for k, v in by_dst.items()
+                    str(k): int(v)
+                    for k, v in by_dst.items()
                     if isinstance(v, (int, float)) and v >= 0
                 }
             if isinstance(hits, (int, float)) and hits >= 0:
@@ -384,11 +447,7 @@ class TranslatorPlugin(Star):
         return [s for s in segments if s]
 
     def _translate_sync(self, text: str, src_lang: str, dst_lang: str) -> str | None:
-        """同步调用翻译接口（可被替换/测试），返回译文；失败返回 None（由上层降级提示）。
-
-        默认实现：Google translate.googleapis.com 免费接口（无需 API key），
-        仅使用标准库 urllib.request，国内可直连访问。
-        """
+        """同步调用翻译接口（兼容单测/降级），返回译文；失败返回 None。"""
         try:
             url = "https://translate.googleapis.com/translate_a/single"
             params = {
@@ -398,12 +457,14 @@ class TranslatorPlugin(Star):
                 "dt": "t",
                 "q": text,
             }
-            req = urllib.request.Request(
-                url + "?" + urllib.parse.urlencode(params),
-                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
+            with httpx.Client(timeout=10.0, follow_redirects=True) as client:
+                resp = client.get(
+                    url,
+                    params=params,
+                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+                )
+                resp.raise_for_status()
+                data = resp.json()
             segments = data[0] if data else []
             result = "".join(seg[0] for seg in segments if seg and seg[0])
             return result or None
@@ -412,8 +473,30 @@ class TranslatorPlugin(Star):
             return None
 
     async def _translate(self, text: str, src_lang: str, dst_lang: str) -> str | None:
-        """异步包装：网络请求在线程中执行，避免阻塞 AstrBot 事件循环"""
-        return await asyncio.to_thread(self._translate_sync, text, src_lang, dst_lang)
+        """异步调用翻译接口（使用 httpx.AsyncClient，避免阻塞 AstrBot 事件循环）"""
+        try:
+            url = "https://translate.googleapis.com/translate_a/single"
+            params = {
+                "client": "gtx",
+                "sl": src_lang,
+                "tl": dst_lang,
+                "dt": "t",
+                "q": text,
+            }
+            async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+                resp = await client.get(
+                    url,
+                    params=params,
+                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+                )
+                resp.raise_for_status()
+                data = resp.json()
+            segments = data[0] if data else []
+            result = "".join(seg[0] for seg in segments if seg and seg[0])
+            return result or None
+        except Exception as e:  # 网络异常/解析失败等一律降级
+            logger.warning(f"【{PLUGIN_NAME}】翻译请求失败: {e}")
+            return None
 
     def _invalid_direction_msg(self) -> str:
         """构造非法方向提示（含支持语种列表）"""
@@ -475,7 +558,9 @@ class TranslatorPlugin(Star):
             self._cache_put(src, dst, seg, result)
             translated_parts.append(result)
 
-        final_text = "".join(translated_parts) if dst == "zh" else " ".join(translated_parts)
+        final_text = (
+            "".join(translated_parts) if dst == "zh" else " ".join(translated_parts)
+        )
         if cache_hit_count:
             self._record_cache_hit()
         # 整体命中全部缓存时不重复计总次数？——仍计入总次数（一次翻译请求）
@@ -494,7 +579,17 @@ class TranslatorPlugin(Star):
         preview = rest if len(rest) <= 120 else rest[:120] + "…"
         lines.append(f"📄 原文：{preview}")
         lines.append(f"💬 译文：{final_text}")
-        emit_hub_event(PLUGIN_NAME, "translator.translated", {"umo": str(getattr(event, "unified_msg_origin", "") or ""), "src": src, "dst": dst, "translated": final_text}, self.context)
+        emit_hub_event(
+            PLUGIN_NAME,
+            "translator.translated",
+            {
+                "umo": str(getattr(event, "unified_msg_origin", "") or ""),
+                "src": src,
+                "dst": dst,
+                "translated": final_text,
+            },
+            self.context,
+        )
         return self._send_text(event, "\n".join(lines))
 
     def _cmd_detect(self, event: AstrMessageEvent, args: str):
@@ -513,7 +608,9 @@ class TranslatorPlugin(Star):
     def _cmd_stats(self, event: AstrMessageEvent):
         """/翻译 统计：查看翻译次数、语种分布与缓存命中"""
         if not self._cfg_bool("trans_stats_enabled", True):
-            return self._send_text(event, "📊 统计功能未开启（trans_stats_enabled = false）")
+            return self._send_text(
+                event, "📊 统计功能未开启（trans_stats_enabled = false）"
+            )
         total = int(self._stats.get("total", 0))
         hits = int(self._stats.get("cache_hits", 0))
         by_dst = dict(self._stats.get("by_dst") or {})
@@ -554,7 +651,10 @@ class TranslatorPlugin(Star):
         try:
             if hasattr(self, "_cache"):
                 self._cache.clear()
-            if self._cfg_bool("trans_stats_enabled", True) and self._stats.get("total", 0) > 0:
+            if (
+                self._cfg_bool("trans_stats_enabled", True)
+                and self._stats.get("total", 0) > 0
+            ):
                 self._save_stats()
         except Exception:
             pass
@@ -563,7 +663,11 @@ class TranslatorPlugin(Star):
         return {
             "version": PLUGIN_VERSION,
             "status": "online",
-            "metrics": {"累计翻译": int(self._stats.get("total", 0)), "缓存命中": int(self._stats.get("cache_hits", 0)), "缓存条目": len(self._cache)},
+            "metrics": {
+                "累计翻译": int(self._stats.get("total", 0)),
+                "缓存命中": int(self._stats.get("cache_hits", 0)),
+                "缓存条目": len(self._cache),
+            },
             "actions": ["get_stats", "translate_text"],
         }
 
@@ -576,7 +680,11 @@ class TranslatorPlugin(Star):
             if not txt:
                 return {"ok": False, "error": "缺少 text"}
             src = str(p.get("src") or self._detect_lang(txt))
-            dst = str(p.get("dst") or self._default_target() or ("zh" if src != "zh" else "en"))
+            dst = str(
+                p.get("dst")
+                or self._default_target()
+                or ("zh" if src != "zh" else "en")
+            )
             out = await self._translate(txt, src, dst)
             return {"ok": True, "data": {"src": src, "dst": dst, "translated": out}}
         return {"ok": False, "error": f"不支持的动作：{action}"}
