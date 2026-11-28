@@ -25,7 +25,7 @@ import urllib.request
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import Plain
-from astrbot.api.star import Context, Star, register
+from astrbot.api.star import Context, Star, StarTools, register
 
 # 插件元数据
 PLUGIN_NAME = "astrbot_plugin_translator"
@@ -36,7 +36,7 @@ try:
 except ImportError:
     from hub_bridge import HUB_PROTOCOL_VERSION, emit_hub_event
 
-PLUGIN_VERSION = "1.2.0"
+PLUGIN_VERSION = "1.3.0"
 
 # 支持的语种：标准代码 -> 中文名称
 LANGUAGES = {
@@ -124,12 +124,33 @@ class TranslatorPlugin(Star):
     def __init__(self, context: Context, config: AstrBotConfig = None, data_dir: str = None):
         super().__init__(context)
         self.config = config or {}
-        # 数据目录：默认 plugin_data/<插件名>，测试可注入临时目录
-        self.data_dir = data_dir or os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "plugin_data",
-            PLUGIN_NAME,
-        )
+        # 数据目录：优先使用 AstrBot 官方 StarTools.get_data_dir()，测试可注入临时目录
+        if data_dir:
+            self.data_dir = os.path.abspath(data_dir)
+        else:
+            try:
+                self.data_dir = os.path.abspath(str(StarTools.get_data_dir(PLUGIN_NAME)))
+            except Exception:
+                self.data_dir = os.path.join(
+                    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                    "plugin_data",
+                    PLUGIN_NAME,
+                )
+            _legacy_dir = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "plugin_data",
+                PLUGIN_NAME,
+            )
+            if os.path.isdir(_legacy_dir) and os.path.abspath(_legacy_dir) != self.data_dir:
+                import shutil
+                os.makedirs(self.data_dir, exist_ok=True)
+                try:
+                    for _fn in os.listdir(_legacy_dir):
+                        _sp, _dp = os.path.join(_legacy_dir, _fn), os.path.join(self.data_dir, _fn)
+                        if os.path.isfile(_sp) and not os.path.exists(_dp):
+                            shutil.copy2(_sp, _dp)
+                except Exception:
+                    pass
         os.makedirs(self.data_dir, exist_ok=True)
 
         # 翻译缓存：(src, dst, text) -> 译文（插入序，超限淘汰最旧）
